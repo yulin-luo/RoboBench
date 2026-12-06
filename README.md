@@ -40,7 +40,7 @@ RoboBench evaluates how multimodal large language models understand instructions
 ## 📰 News
 
 - **2026.11** — [ACE-Brain-0.7](https://arxiv.org/abs/2611.26519) reports task decomposition, next-subtask prediction, and step completion results on 3,979 RoboBench questions.
-- **2026.09** — Li Auto reports results for two [ME-VLM variants](https://arxiv.org/html/2609.24526v1#S6), also presented in the [ME-Brain-1.0](https://arxiv.org/html/2609.24271v1#S7) cognitive-core evaluation.
+- **2026.09** — Li Auto reports results for two [ME-VLM variants](https://arxiv.org/html/2609.24526#S6), also presented in the [ME-Brain-1.0](https://arxiv.org/html/2609.24271#S7) cognitive-core evaluation.
 - **2026.09** — The ECCV 2026 poster is available as a [PDF](https://robo-bench.github.io/static/pdfs/robobench_eccv2026_poster.pdf) and on the [ECCV poster page](https://eccv.ecva.net/virtual/2026/poster/4213).
 - **2026.07** — Tencent reports [HY-Embodied](https://github.com/Tencent-Hunyuan/HY-Embodied) results on RoboBench-MCQ and RoboBench-Planning.
 - **2026.07** — RoboBench was accepted to ECCV 2026. The [official leaderboard](https://robo-bench.github.io/#leaderboard) reports results for 18 MLLMs.
@@ -74,9 +74,9 @@ The official results include score tables and raw model outputs covering proprie
 | Team | Models | Reported evaluation |
 | --- | --- | --- |
 | ACE Robotics | [ACE-Brain-0.7](https://arxiv.org/abs/2611.26519) | Task decomposition, next-subtask prediction, and step completion on 3,979 questions. The first two tasks use natural-language answers. |
-| Li Auto | [ME-VLM 4B and 35B-A3B](https://arxiv.org/html/2609.24526v1#S6) | Planning, perception, and affordance, plus error analysis for 35B-A3B. The same results appear in the [ME-Brain-1.0](https://arxiv.org/html/2609.24271v1#S7) report. |
+| Li Auto | [ME-VLM 4B and 35B-A3B](https://arxiv.org/html/2609.24526#S6) | Planning, perception, and affordance, plus error analysis for 35B-A3B. The same results appear in the [ME-Brain-1.0](https://arxiv.org/html/2609.24271#S7) report. |
 | Tencent | [HY-Embodied](https://github.com/Tencent-Hunyuan/HY-Embodied) | RoboBench-MCQ and RoboBench-Planning for the 0.5 MoT-2B, 0.5 A30B, and VLM-1.0 A3B variants. |
-| ZTE | [EmbodiedMind 8B and 27B](https://arxiv.org/html/2609.19659v1#S4) | RoboBench task planning. |
+| ZTE | [EmbodiedMind 8B and 27B](https://arxiv.org/html/2609.19659#S4) | RoboBench task planning. |
 
 Evaluation subsets, inputs, and scoring vary by report. See [external evaluations](docs/EXTERNAL_EVALUATIONS.md) for scores, comparison models, and protocol details.
 

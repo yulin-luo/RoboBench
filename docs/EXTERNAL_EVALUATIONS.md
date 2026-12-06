@@ -37,8 +37,8 @@ it.
 | ME-VLM 4B | 40.1 | 41.8 | 47.0 | — |
 | ME-VLM 35B-A3B | 53.7 | 52.2 | 60.7 | 52.7 |
 
-[ME-VLM, Table 1](https://arxiv.org/html/2609.24526v1#S6) reports these
-figures. [ME-Brain-1.0, §7.1.1](https://arxiv.org/html/2609.24271v1#S7.SS1.SSS1)
+[ME-VLM, Table 1](https://arxiv.org/html/2609.24526#S6) reports these
+figures. [ME-Brain-1.0, §7.1.1](https://arxiv.org/html/2609.24271#S7.SS1.SSS1)
 reports the same ME-VLM results in its cognitive-core evaluation. The 4B
 Error result is listed as unavailable.
 
@@ -52,14 +52,14 @@ Error result is listed as unavailable.
 | Embodied-R1.5 8B | 41.1 | 39.4 |
 | Cosmos3-Nano 8B | 43.5 | 41.5 |
 
-The [HY-Embodied VLM-1.0 report, Tables 2–3](https://arxiv.org/html/2607.12894v1)
+The [HY-Embodied VLM-1.0 report, Tables 2–3](https://arxiv.org/html/2607.12894)
 reports these scores, including its comparison runs of Embodied-R1.5 and
 Cosmos3-Nano. Use the [HY evaluation guide](guides/HY_EMBODIED_EVAL.md) for the
 available RoboBench helper and the status of protocol alignment.
 
 ## ZTE · Task planning
 
-[EmbodiedMind, Tables I and VI](https://arxiv.org/html/2609.19659v1) reports
+[EmbodiedMind, Tables I and VI](https://arxiv.org/html/2609.19659) reports
 43.42 for EmbodiedMind-8B and 53.57 for EmbodiedMind-27B on RoboBench.
 The 8B evaluation includes comparison runs for MiMo-Embodied-7B (45.06), Cosmos3-Nano (40.25),
 RoboBrain2.5-8B-NV (39.00), and other models.
