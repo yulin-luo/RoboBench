@@ -1,8 +1,4 @@
-<p align="center">
-  <img src="assets/robobench-mark.webp" width="68" height="68" alt="">
-</p>
-
-<h1 align="center">RoboBench</h1>
+<h1 align="center"><img src="assets/robobench-mark.webp" alt="RoboBench" width="44" align="absmiddle" />&nbsp; RoboBench</h1>
 
 <p align="center">
   <strong>A Comprehensive Evaluation Benchmark for Multimodal Large Language Models as Embodied Brain</strong>
