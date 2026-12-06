@@ -2,8 +2,8 @@
 """Local HuggingFace MLLM inference client for RoboBench.
 
 Loads vision-language models directly from HuggingFace and runs generation
-locally. Designed to produce the same output format as AsyncModelClient so that
-scripts/run_e4_inference.py and downstream evaluators can consume the results
+locally. Produces the same output format as AsyncModelClient so that
+RunInferenceNode and downstream evaluators can consume the results
 without modification.
 
 Supported model families:
@@ -106,7 +106,7 @@ class LocalHFClient:
         local_files_only: bool = False,
     ):
         torch = _import_torch()
-        transformers, AutoProcessor, AutoModelClass = _import_transformers()
+        _, AutoProcessor, AutoModelClass = _import_transformers()
 
         self.model_id = model_id
         self.torch_dtype = (
@@ -124,7 +124,8 @@ class LocalHFClient:
         )
 
         print(
-            f"[LocalHF] Loading model {model_id} (dtype={self.torch_dtype}, device_map={device_map}) ..."
+            f"[LocalHF] Loading model {model_id} "
+            f"(dtype={self.torch_dtype}, device_map={device_map}) ..."
         )
         self.model = AutoModelClass.from_pretrained(
             model_id,
@@ -269,11 +270,7 @@ class LocalHFClient:
 
 
 class LocalHFAsyncClient:
-    """Async wrapper around LocalHFClient for compatibility with run_e4_inference.
-
-    Runs the blocking `generate()` call in a thread pool so that multiple
-    prompt batches can be processed concurrently at the request level.
-    """
+    """Async-compatible wrapper around LocalHFClient for RunInferenceNode."""
 
     def __init__(self, model_id: str, batch_size: int = 4, **kwargs):
         self.model_id = model_id
@@ -301,13 +298,13 @@ class LocalHFAsyncClient:
     ) -> List[Dict[str, Any]]:
         client = self._ensure_client()
 
-        results = [None] * len(prompts)
-        existing_by_id = {}
+        results: List[Optional[Dict[str, Any]]] = [None] * len(prompts)
+        existing_by_id: Dict[str, Dict[str, Any]] = {}
         if checkpoint:
             existing_by_id = {
                 result["id"]: result
                 for result in checkpoint.get_existing_results()
-                if result is not None and result["response"] is not None
+                if result is not None and result.get("response") is not None
             }
             if existing_by_id:
                 print(f"[LocalHF] Resuming with {len(existing_by_id)} completed requests")
@@ -326,7 +323,8 @@ class LocalHFAsyncClient:
         ]
         index_by_id = {prompt["request_id"]: index for index, prompt in enumerate(prompts)}
         for request_id, result in existing_by_id.items():
-            results[index_by_id[request_id]] = result
+            if request_id in index_by_id:
+                results[index_by_id[request_id]] = result
 
         for processed, (i, prompt) in enumerate(pending, start=1):
             request_id = prompt["request_id"]
@@ -350,7 +348,7 @@ class LocalHFAsyncClient:
                 if checkpoint:
                     checkpoint.save(results)
 
-        return results
+        return results  # type: ignore[return-value]
 
     @staticmethod
     def _strip_vision(messages: list) -> list:
@@ -359,7 +357,9 @@ class LocalHFAsyncClient:
             if msg["role"] == "user":
                 content = msg["content"]
                 if isinstance(content, list):
-                    text_only = [c for c in content if c["type"] != "image_url"]
+                    text_only = [
+                        c for c in content if c.get("type") not in ("image_url", "image")
+                    ]
                     stripped.append({"role": "user", "content": text_only})
                 else:
                     stripped.append(msg)

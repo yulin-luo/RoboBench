@@ -1,6 +1,6 @@
 
 prompts = """
-You will analyze a video (represented by image frames) of a dual-arm robotic system performing a specific task, where the task is described as: ``{}``. Note that the referenced task summary might not be accurate or complete. Your task is to identify the primary task during the video with the help of the referenced description, summarize the task and rewrite the description, extract the necessary steps to complete it, and specify the frame range for each step. Follow these instructions:
+You will analyze a video (represented by image frames) of a dual-arm robotic system performing a specific task, where the task is described as: ``{desc}``. Note that the referenced task summary might not be accurate or complete. Your task is to identify the primary task during the video with the help of the referenced description, summarize the task and rewrite the description, extract the necessary steps to complete it, and specify the frame range for each step. Follow these instructions:
 
 1. **Left-Right Hand Identification**: The video is recorded from a first-person view of the dual-arm robotic system. Your first task is to accurately identify which hand is the left arm (`[left]`) and which hand is the right arm (`[right]`). This is crucial as you proceed with the task analysis. Use visual cues such as the relative position of the hands, their orientation, and any distinguishing features to determine which hand is on the left and which is on the right.
 
@@ -32,7 +32,7 @@ You will analyze a video (represented by image frames) of a dual-arm robotic sys
 
 
 
-**Task Description**: {}
+**Task Description**: {desc}
 ---
 
 **Example Output Format 1: (This is an example with a total frame length of 30, and the specific situation depends on the actual frame length.)**

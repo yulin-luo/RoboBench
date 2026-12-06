@@ -15,7 +15,7 @@ import base64
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .base import BaseEvaluator, register_evaluator
 
@@ -185,6 +185,8 @@ Response: {response}
 # Evaluator
 # ---------------------------------------------------------------------------
 
+MAX_Q1_IMAGES = 8
+
 
 @register_evaluator("planning")
 class PlanningEvaluator(BaseEvaluator):
@@ -243,21 +245,21 @@ class PlanningEvaluator(BaseEvaluator):
     @staticmethod
     def _classify_records(results: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
         """Classify records into Q1, Q2, Q3 based on ID suffix or content."""
-        classified = {"q1": [], "q2": [], "q3": []}
+        classified: Dict[str, List[Dict[str, Any]]] = {"q1": [], "q2": [], "q3": []}
 
         for record in results:
             if not isinstance(record, dict):
                 raise TypeError("Planning results must contain dictionaries")
 
-            task_id = record["request_id"]
-            gt_answer = record["gt_answer"]
+            task_id = str(record["request_id"])
+            gt_answer = str(record.get("gt_answer") or "")
 
             # Classify by ID suffix
-            if "_Q1" in task_id:
+            if task_id.endswith("_Q1"):
                 classified["q1"].append(record)
-            elif "_Q2" in task_id:
+            elif task_id.endswith("_Q2"):
                 classified["q2"].append(record)
-            elif "_Q3" in task_id:
+            elif task_id.endswith("_Q3"):
                 classified["q3"].append(record)
             else:
                 # Auto-detect by GT answer pattern
@@ -285,8 +287,72 @@ class PlanningEvaluator(BaseEvaluator):
         """Check if answer is a single step (not a sequence)."""
         return not re.search(r"^\d+[-.)]", answer.strip()) and "\n" not in answer
 
+    @staticmethod
+    def _extract_json_object(
+        response: str,
+        required_keys: Optional[Tuple[str, ...]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Extract a JSON object from an LLM response.
+
+        Prefers fenced ```json ... ``` blocks and falls back to incremental
+        JSONDecoder.raw_decode scanning across '{' offsets, so surrounding prose
+        containing curly braces (e.g. ``S*={apple in bowl}``) does not break parsing.
+        """
+        if not response:
+            return None
+
+        decoder = json.JSONDecoder()
+        fallback: Optional[Dict[str, Any]] = None
+
+        def _check_candidate(candidate: Any) -> Optional[Dict[str, Any]]:
+            nonlocal fallback
+            if not isinstance(candidate, dict):
+                return None
+            if required_keys and all(k in candidate for k in required_keys):
+                return candidate
+            if fallback is None:
+                fallback = candidate
+            return None
+
+        # 1. Prefer fenced markdown code blocks
+        for match in re.finditer(r"```(?:json)?\s*([\s\S]*?)```", response, flags=re.IGNORECASE):
+            block = match.group(1).strip()
+            if not block:
+                continue
+            try:
+                parsed = json.loads(block)
+                hit = _check_candidate(parsed)
+                if hit is not None:
+                    return hit
+            except json.JSONDecodeError:
+                # Try scanning inside the fenced block
+                for idx, ch in enumerate(block):
+                    if ch != "{":
+                        continue
+                    try:
+                        parsed, _ = decoder.raw_decode(block, idx)
+                    except json.JSONDecodeError:
+                        continue
+                    hit = _check_candidate(parsed)
+                    if hit is not None:
+                        return hit
+
+        # 2. Fallback: scan every '{' position in the raw text via raw_decode
+        for idx, ch in enumerate(response):
+            if ch != "{":
+                continue
+            try:
+                parsed, _ = decoder.raw_decode(response, idx)
+            except json.JSONDecodeError:
+                continue
+            hit = _check_candidate(parsed)
+            if hit is not None:
+                return hit
+
+        return fallback
+
     # ------------------------------------------------------------------
-    # Ground-truth loading (NAS dataset)
+    # Ground-truth loading
     # ------------------------------------------------------------------
 
     def _get_benchmark_path(self, record_id: str) -> str:
@@ -319,6 +385,27 @@ class PlanningEvaluator(BaseEvaluator):
         dag_id = record_id.removesuffix("_Q1")
         return json.dumps(self._dag_cache[benchmark][dag_id], indent=2)
 
+    @staticmethod
+    def _select_q1_images(image_urls: List[str], max_images: int = MAX_Q1_IMAGES) -> List[Path]:
+        """Select image paths for Q1 evaluation.
+
+        Includes all camera views for multi-view samples and caps long frame
+        sequences uniformly to ``max_images``.
+        """
+        if not image_urls:
+            raise ValueError("Q1 record has no image_urls")
+        if len(image_urls) <= max_images:
+            selected = image_urls
+        else:
+            step = (len(image_urls) - 1) / (max_images - 1)
+            indices = [round(i * step) for i in range(max_images)]
+            selected = [image_urls[idx] for idx in indices]
+        paths = [Path(p) for p in selected]
+        for image_path in paths:
+            if not image_path.is_file():
+                raise FileNotFoundError(f"Planning image not found: {image_path}")
+        return paths
+
     # ------------------------------------------------------------------
     # Q1 Evaluation (final v3)
     # ------------------------------------------------------------------
@@ -326,7 +413,7 @@ class PlanningEvaluator(BaseEvaluator):
     async def _evaluate_q1(self, records: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Evaluate Q1 (multi-step planning) using final v3 prompt + image + DAG."""
         if not records:
-            return {"count": 0, "mean_score": 0, "scores": []}
+            return {"count": 0, "valid_count": 0, "mean_score": 0, "scores": []}
 
         from ..inference.client import AsyncModelClient
 
@@ -335,17 +422,15 @@ class PlanningEvaluator(BaseEvaluator):
         for record in records:
             record_id = record["request_id"]
             raw_question = record["raw_question"]
-            image_path = Path(raw_question["image_urls"][0])
-            if not image_path.is_file():
-                raise FileNotFoundError(f"Planning image not found: {image_path}")
+            image_paths = self._select_q1_images(raw_question["image_urls"])
 
             tasks.append(
                 {
                     "id": record_id,
                     "gt_answer": record["gt_answer"],
-                    "model_response": record["response"] or "",
+                    "model_response": record.get("response") or "",
                     "question": raw_question["question"],
-                    "image_path": str(image_path),
+                    "image_paths": [str(p) for p in image_paths],
                     "dag_info": self._find_dag(record),
                 }
             )
@@ -375,7 +460,7 @@ class PlanningEvaluator(BaseEvaluator):
         response_map = {response["id"]: response for response in responses}
 
         for task in tasks:
-            raw_resp = response_map[task["id"]]["response"] or ""
+            raw_resp = response_map[task["id"]].get("response") or ""
             parsed = self._parse_q1_score(raw_resp)
 
             if parsed is not None:
@@ -409,15 +494,15 @@ class PlanningEvaluator(BaseEvaluator):
 
         return {
             "count": len(tasks),
+            "valid_count": len(valid_scores),
             "mean_score": round(mean_score, 2),
             "scores": scores,
             "details": score_details,
             "parse_failures": len(tasks) - len(valid_scores),
         }
 
-    def _build_q1_messages(self, task: Dict[str, Any]) -> List[Dict]:
-        """Build evaluation messages for Q1 (final v3 style)."""
-        image_path = task["image_path"]
+    @staticmethod
+    def _encode_image_content(image_path: str) -> Dict[str, Any]:
         media_type = "image/jpeg"
         with open(image_path, "rb") as f:
             img_data = f.read()
@@ -426,6 +511,17 @@ class PlanningEvaluator(BaseEvaluator):
             media_type = "image/jpeg"
         elif img_data[:8] == b"\x89PNG\r\n\x1a\n":
             media_type = "image/png"
+        elif img_data[:4] == b"RIFF" and img_data[8:12] == b"WEBP":
+            media_type = "image/webp"
+        return {
+            "type": "image_url",
+            "image_url": {"url": f"data:{media_type};base64,{img_b64}"},
+        }
+
+    def _build_q1_messages(self, task: Dict[str, Any]) -> List[Dict]:
+        """Build evaluation messages for Q1 (final v3 style)."""
+        image_paths = task.get("image_paths") or [task["image_path"]]
+        img_contents = [self._encode_image_content(p) for p in image_paths]
 
         # Build evaluation text
         eval_text = f"""Task Instruction:
@@ -443,11 +539,6 @@ Model Plan Action List:
 Evaluate the model plan. Output JSON only."""
 
         is_claude = self.eval_model.lower().startswith("claude")
-
-        img_content = {
-            "type": "image_url",
-            "image_url": {"url": f"data:{media_type};base64,{img_b64}"},
-        }
         text_content = {"type": "text", "text": eval_text}
 
         if is_claude:
@@ -457,45 +548,37 @@ Evaluate the model plan. Output JSON only."""
                     "role": "user",
                     "content": [
                         {"type": "text", "text": PROMPT_V3 + "\n\n" + eval_text},
-                        img_content,
+                        *img_contents,
                     ],
                 }
             ]
         else:
-            # OpenAI / Gemini: system prompt + user content [image, text]
+            # OpenAI / Gemini: system prompt + user content [images..., text]
             return [
                 {"role": "system", "content": PROMPT_V3},
-                {"role": "user", "content": [img_content, text_content]},
+                {"role": "user", "content": [*img_contents, text_content]},
             ]
 
     @staticmethod
     def _parse_q1_score(response: str) -> Optional[Dict[str, int]]:
         """Parse Q1 evaluation score from LLM response."""
-        if not response:
-            return None
-
-        cleaned = response.strip()
-        # Strip markdown code blocks
-        if cleaned.startswith("```"):
-            cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
-            cleaned = re.sub(r"\s*```\s*$", "", cleaned)
-
-        # Find JSON object
-        m = re.search(r"\{[\s\S]*\}", cleaned)
-        if not m:
+        data = PlanningEvaluator._extract_json_object(
+            response,
+            required_keys=("node_correctness", "task_completion"),
+        )
+        if not data:
             return None
 
         try:
-            data = json.loads(m.group())
             nc = data["node_correctness"]
             cc = data["task_completion"]
             n_score = nc["result"]
             c_score = cc["result"]
-        except (json.JSONDecodeError, KeyError, TypeError):
+        except (KeyError, TypeError):
             return None
 
         def to_0_10_int(value):
-            if value is None:
+            if value is None or isinstance(value, bool):
                 return None
             if isinstance(value, (int, float)):
                 score = int(value)
@@ -519,20 +602,27 @@ Evaluate the model plan. Output JSON only."""
         }
 
     # ------------------------------------------------------------------
-    # Q2 Evaluation (unchanged logic, improved parsing)
+    # Q2 Evaluation
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _strip_step_prefix(gt_answer: str) -> str:
+        """Strip leading numeric step index (e.g. '3-pick_up(black_t-shirt)')."""
+        return re.sub(r"^\s*\d+\s*-\s*", "", str(gt_answer or "").strip(), count=1)
 
     async def _evaluate_q2(self, records: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Evaluate Q2 (single-step planning) records."""
         if not records:
-            return {"count": 0, "mean_score": 0, "scores": []}
+            return {"count": 0, "valid_count": 0, "mean_score": 0, "scores": []}
 
         from ..inference.client import AsyncModelClient
 
         # Step 1: Extract steps
         extract_prompts = []
         for record in records:
-            prompt_text = PROMPT_TEMPLATE_EXTRACT_STEP.format(response=record["response"] or "")
+            prompt_text = PROMPT_TEMPLATE_EXTRACT_STEP.format(
+                response=record.get("response") or ""
+            )
             extract_prompts.append(
                 {
                     "id": record["request_id"],
@@ -556,13 +646,17 @@ Evaluate the model plan. Output JSON only."""
 
         # Step 2: Compare steps
         compare_prompts = []
+        score_details = []
         for i, record in enumerate(records):
             extract_result = extract_results[i]
-            if not extract_result["response"]:
+            if not extract_result.get("response"):
+                score_details.append(
+                    {"id": record["request_id"], "score": None, "parse_error": True}
+                )
                 continue
 
             extracted_step = extract_result["response"].strip()
-            gt_step = record["gt_answer"].split("-")[-1]
+            gt_step = self._strip_step_prefix(record.get("gt_answer") or "")
 
             prompt_text = PROMPT_TEMPLATE_COMPARE_STEPS.format(
                 extracted_step=extracted_step,
@@ -594,10 +688,9 @@ Evaluate the model plan. Output JSON only."""
 
         # Step 3: Calculate scores
         scores = []
-        score_details = []
         for i, p in enumerate(compare_prompts):
             result = compare_results[i]
-            parsed = self._parse_q2_score(result["response"] or "")
+            parsed = self._parse_q2_score(result.get("response") or "")
 
             if parsed is not None:
                 skill = parsed["skill_usage_accuracy"]
@@ -625,6 +718,7 @@ Evaluate the model plan. Output JSON only."""
 
         return {
             "count": len(records),
+            "valid_count": len(valid_scores),
             "mean_score": round(mean_score, 2),
             "scores": scores,
             "details": score_details,
@@ -633,28 +727,25 @@ Evaluate the model plan. Output JSON only."""
 
     @staticmethod
     def _parse_q2_score(response: str) -> Optional[Dict[str, float]]:
-        """Parse Q2 comparison score from LLM response (improved)."""
-        if not response:
-            return None
-
-        cleaned = response.strip()
-        if cleaned.startswith("```"):
-            cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
-            cleaned = re.sub(r"\s*```\s*$", "", cleaned)
-
-        m = re.search(r"\{[\s\S]*\}", cleaned)
-        if not m:
+        """Parse Q2 comparison score from LLM response."""
+        data = PlanningEvaluator._extract_json_object(
+            response,
+            required_keys=(
+                "skill_usage_accuracy",
+                "operation_object_reasonableness",
+                "parameter_accuracy",
+            ),
+        )
+        if not data:
             return None
 
         try:
-            data = json.loads(m.group())
             skill = data["skill_usage_accuracy"]["result"]
             obj = data["operation_object_reasonableness"]["result"]
             param = data["parameter_accuracy"]["result"]
 
-            # Validate types and ranges
             def to_float(v):
-                if v is None:
+                if v is None or isinstance(v, bool):
                     return None
                 try:
                     f = float(v)
@@ -672,28 +763,30 @@ Evaluate the model plan. Output JSON only."""
                 "operation_object_reasonableness": obj,
                 "parameter_accuracy": param,
             }
-        except (json.JSONDecodeError, KeyError, TypeError):
+        except (KeyError, TypeError):
             return None
 
     # ------------------------------------------------------------------
-    # Q3 Evaluation (unchanged)
+    # Q3 Evaluation
     # ------------------------------------------------------------------
 
     async def _evaluate_q3(self, records: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Evaluate Q3 (yes/no) records."""
         if not records:
-            return {"count": 0, "mean_score": 0, "scores": []}
+            return {"count": 0, "valid_count": 0, "mean_score": 0, "scores": []}
 
         from ..inference.client import AsyncModelClient
 
         prompts = []
         for record in records:
-            prompt_text = PROMPT_TEMPLATE_EXTRACT_YES_NO.format(response=record["response"] or "")
+            prompt_text = PROMPT_TEMPLATE_EXTRACT_YES_NO.format(
+                response=record.get("response") or ""
+            )
             prompts.append(
                 {
                     "id": record["request_id"],
                     "prompt": prompt_text,
-                    "gt_answer": record["gt_answer"].lower().strip(),
+                    "gt_answer": str(record.get("gt_answer") or "").lower().strip(),
                 }
             )
 
@@ -714,7 +807,8 @@ Evaluate the model plan. Output JSON only."""
         score_details = []
         for i, p in enumerate(prompts):
             result = results[i]
-            if result["response"]:
+            extracted = None
+            if result.get("response"):
                 extracted = result["response"].strip().lower()
                 is_correct = extracted == p["gt_answer"]
                 score = 100.0 if is_correct else 0.0
@@ -725,7 +819,7 @@ Evaluate the model plan. Output JSON only."""
             score_details.append(
                 {
                     "id": p["id"],
-                    "extracted": extracted if result["response"] else None,
+                    "extracted": extracted,
                     "gt": p["gt_answer"],
                     "correct": is_correct,
                     "score": score,
@@ -736,6 +830,7 @@ Evaluate the model plan. Output JSON only."""
 
         return {
             "count": len(records),
+            "valid_count": len(scores),
             "mean_score": round(mean_score, 2),
             "scores": scores,
             "details": score_details,
@@ -751,25 +846,27 @@ Evaluate the model plan. Output JSON only."""
         q2_scores: Dict[str, Any],
         q3_scores: Dict[str, Any],
     ) -> Dict[str, Any]:
-        """Calculate overall scores across Q1/Q2/Q3."""
+        """Calculate overall scores across Q1/Q2/Q3 weighted by valid score counts."""
         total_count = q1_scores["count"] + q2_scores["count"] + q3_scores["count"]
 
         q1_mean = q1_scores["mean_score"]
         q2_mean = q2_scores["mean_score"]
         q3_mean = q3_scores["mean_score"]
-        q1_count = q1_scores["count"]
-        q2_count = q2_scores["count"]
-        q3_count = q3_scores["count"]
+        q1_valid = q1_scores.get("valid_count", len(q1_scores.get("scores", [])))
+        q2_valid = q2_scores.get("valid_count", len(q2_scores.get("scores", [])))
+        q3_valid = q3_scores.get("valid_count", len(q3_scores.get("scores", [])))
+        valid_count = q1_valid + q2_valid + q3_valid
 
-        if total_count > 0:
+        if valid_count > 0:
             overall_mean = (
-                q1_mean * q1_count + q2_mean * q2_count + q3_mean * q3_count
-            ) / total_count
+                q1_mean * q1_valid + q2_mean * q2_valid + q3_mean * q3_valid
+            ) / valid_count
         else:
             overall_mean = 0
 
         return {
             "total_count": total_count,
+            "valid_count": valid_count,
             "overall_mean": round(overall_mean, 2),
             "q1_mean": round(q1_mean, 2),
             "q2_mean": round(q2_mean, 2),

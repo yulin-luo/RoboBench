@@ -20,8 +20,8 @@
 | [prompts](../src/robobench/prompts/) | Prompt builder and templates |
 | [inference](../src/robobench/inference/) | API and local model backends |
 | [evaluation](../src/robobench/evaluation/) | Task evaluators and planning judge |
-| [pipeline](../src/robobench/pipeline/) and [generation](../src/robobench/generation/) | Execution graph and generation stage |
-| [scoring](../src/robobench/scoring/) and [analysis](../src/robobench/analysis/) | Aggregation and benchmark analysis |
+| [pipeline](../src/robobench/pipeline/) and [generation](../src/robobench/generation/) | Execution graph and data-generation scaffolding (placeholders) |
+| [scoring](../src/robobench/scoring/) and [analysis](../src/robobench/analysis/) | Multi-run score aggregation and analysis scaffolding (placeholders) |
 | [utils](../src/robobench/utils/) | Path utilities |
 
 ## Development

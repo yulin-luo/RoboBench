@@ -107,7 +107,7 @@ the vLLM chat-template extra body and an explicit generation length:
 ```yaml
 api:
   base_url: "${ROBOBENCH_API_BASE_URL}"
-  api_key: "${DUBRIFY_API_KEY}"
+  api_key: "${ROBOBENCH_API_KEY}"
   max_tokens: 4096
   extra_body:
     chat_template_kwargs:
@@ -122,7 +122,7 @@ Point RoboBench to your OpenAI-compatible endpoint and local paths:
 
 ```bash
 export ROBOBENCH_API_BASE_URL="http://127.0.0.1:8080/v1"
-export DUBRIFY_API_KEY="EMPTY"
+export ROBOBENCH_API_KEY="EMPTY"
 export ROBOBENCH_DATA_ROOT="$PWD/data/RoboBench-hf"
 export ROBOBENCH_RESULTS_ROOT="$PWD/results"
 export ROBOBENCH_CACHE_DIR="$PWD/cache"
@@ -130,7 +130,7 @@ export ROBOBENCH_JUDGE_API_BASE_URL="https://your-judge-endpoint/v1"
 export ROBOBENCH_JUDGE_API_KEY="your-judge-api-key"
 ```
 
-`DUBRIFY_API_KEY=EMPTY` is sufficient for a local endpoint that does not require
+`ROBOBENCH_API_KEY=EMPTY` is sufficient for a local endpoint that does not require
 authentication. The judge variables are required by the strict config even for
 MCQ-only commands. For Planning, they must point to an endpoint serving the
 model named by `evaluation.planning.eval_model`.

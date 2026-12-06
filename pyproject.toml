@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "robobench"
 version = "2.0.0"
-description = "RoboBench: A comprehensive benchmark for evaluating MLLMs on robotic manipulation tasks"
+description = "RoboBench: A comprehensive benchmark for evaluating MLLMs as embodied brains"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
@@ -31,7 +31,6 @@ dependencies = [
     "pydantic>=2.0",
     "opencv-python>=4.8",
     "numpy>=1.24",
-    "tqdm>=4.65",
 ]
 
 [project.optional-dependencies]
@@ -63,4 +62,6 @@ target-version = ["py310"]
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint]
 select = ["E", "F", "W", "I"]

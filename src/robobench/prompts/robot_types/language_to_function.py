@@ -48,7 +48,7 @@ push(object, target_object): Push the object toward or onto the target_object us
 unfold(object, direction): Unfold the object in a specific direction using the robotic arm and gripper. 
 scoop(object, target_object): Lift and carry the target_object using a scooping motion with the object held by the robotic arm and gripper.
 unplug(object, target_object): Remove the object from the target_object (e.g., unplugging a charger) using the robotic arm and gripper.
-stir(object, target_object): Stir the contents of the target_object(e.g.,water,liquid) using the object (e.g., a spoon,rob) held by the robotic gripper.
+stir(object, target_object): Stir the contents of the target_object(e.g.,water,liquid) using the object (e.g., a spoon, rod) held by the robotic gripper.
 write(object, target_object): Robot gripper holds a pen or marker write object (e.g., a sentence, "abc" or "hi") on the target_object (e.g., a whiteboard) .
 
 insert(object, target_object): Insert the object into the target_object (e.g., plugging in a charger) using the robotic arm and gripper.
@@ -94,8 +94,9 @@ hover over the table
   "no_ops",
   "left:move_to(object, target_object), right:move_to(object, target_object)",
   "left:no_ops, right:move_to(object, target_object)",
-  "left:close(object), right:close(object)",
+  "left:close(object), right:close(object)"
 ]
+```
 
 ### **Task**
 Convert the following natural language step descriptions into structured generalized functions:
@@ -121,7 +122,7 @@ Function Call Rules:
 Output Format:
     - The output must be a list of function calls in the correct format.
     
-Function Templates contain thress types of "observation","mobile" and "manipulation". The specific templates and explanations as follows:
+Function Templates contain three types of "observation","mobile" and "manipulation". The specific templates and explanations as follows:
 1. Observation
 observation(goal, current_scene_or_object, result): Goal represents the current target to be found. The current_scene_or_object represents the currently visible scene or object. The result represents the outcome of the search (e.g., yes,no or part).
 
@@ -144,12 +145,12 @@ plug(object, target_object): Insert the object into the target_object (e.g., plu
 unfold(object, direction): Unfold the object in a specific direction using the robotic arm and gripper. If direction is "none", it means no certain direction.
 scoop(object, target_object): Lift and carry the target_object using a scooping motion with the object held by the robotic arm and gripper.
 unplug(object, target_object): Remove the object from the target_object (e.g., unplugging a charger) using the robotic arm and gripper.
-stir(object, target_object): Stir the contents of the target_object(e.g.,water,liquid) using the object (e.g., a spoon,rob) held by the robotic gripper.
+stir(object, target_object): Stir the contents of the target_object(e.g.,water,liquid) using the object (e.g., a spoon, rod) held by the robotic gripper.
 write(object, target_object): Robot gripper holds a pen or marker write object (e.g., a sentence, "abc" or "hi") on the target_object (e.g., a whiteboard) .
 3.2 Movement and Navigation
 Functions related to moving the robotic arm and gripper (not the base):
 move_to(object, target_object): Move the object held by the robotic arm and gripper to the location of the target_object. If "object" is none, it means that the robotic arm and gripper move to the target_object with nothing.
-move_away_from(object, target_object): Move the object held by the robotic arm and gripper away from the target_object. If "object" is none, it means that the robotic arm and gripper to the location of target_object with nothing.
+move_away_from(object, target_object): Move the object held by the robotic arm and gripper away from the target_object. If "object" is none, it means that the robotic arm and gripper move away from the target_object with nothing.
 3.3 Open and Close
 Functions related to opening or closing objects:
 close(object): Close the object (e.g., a lid, door, or container) using the robotic gripper.
@@ -191,7 +192,7 @@ no_ops: No visible action, stay still or keep current state.
 [
     "left:no_ops, right:place(oil_bottle, counter)",
     "left:no_ops, right:move_to(none, bowl_with_shrimp)",
-    "observation(spatula, ['pan_with_shrip_and_spatula'], yes)",
+    "observation(spatula, ['pan_with_shrimp_and_spatula'], yes)",
     "move_to(juice_bottle)",
     "pick_up(juice_bottle)",
     "pick_up(juice_bottle)",
@@ -199,6 +200,7 @@ no_ops: No visible action, stay still or keep current state.
     "place(juice_bottle, blue_sticky_note)",
     "place(juice_bottle, None)"
 ]
+```
 
 ### **Task**
 Convert the following natural language step descriptions and function templates to the special function calls.

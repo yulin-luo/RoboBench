@@ -52,9 +52,9 @@ RoboBench evaluates how multimodal large language models understand instructions
 
 | Dimension | Representative capabilities | Evaluation type |
 | --- | --- | --- |
-| **Instruction Comprehension** | Explicit goals, implicit demands, cross-task navigation | Planning |
+| **Instruction Comprehension** | Explicit goals, implicit demands | Planning |
 | **Perception and Reasoning** | Object attributes, spatial relations, temporal causality, robot type/view | Multiple-choice |
-| **Generalized Planning** | Cross-embodiment, cross-object, cross-view, cross-attribute, world knowledge | Planning Q1/Q2/Q3 |
+| **Generalized Planning** | Cross-embodiment, cross-object, cross-view, cross-attribute, world knowledge, cross-task navigation | Planning Q1/Q2/Q3 |
 | **Affordance Reasoning** | Static affordance, dynamic affordance, navigation visual prompts | Multiple-choice |
 | **Error Analysis** | High-level planning errors, low-level execution errors | Multiple-choice |
 
@@ -111,7 +111,7 @@ The download contains the released question manifests, system prompts, and image
 ```bash
 cp config/benchmark.example.yaml config/benchmark.yaml
 
-export DUBRIFY_API_KEY="your-api-key"
+export ROBOBENCH_API_KEY="your-api-key"
 export ROBOBENCH_API_BASE_URL="https://your-model-endpoint/v1"
 export ROBOBENCH_DATA_ROOT="$PWD/data/RoboBench-hf"
 export ROBOBENCH_RESULTS_ROOT="$PWD/results"
@@ -196,13 +196,12 @@ See the [evaluator reference](docs/reference/BENCHMARK.md#evaluation-metrics) an
 If you use RoboBench in your research, please cite:
 
 ```bibtex
-@misc{luo2026robobenchcomprehensiveevaluationbenchmark,
-      title={Robobench: A Comprehensive Evaluation Benchmark for Multimodal Large Language Models as Embodied Brain},
+@inproceedings{luo2026robobench,
+      title={{RoboBench}: A Comprehensive Evaluation Benchmark for Multimodal Large Language Models as Embodied Brain},
       author={Yulin Luo and Chun-Kai Fan and Menghang Dong and Jiayu Shi and Xiangju Mi and Mengdi Zhao and Bo-Wen Zhang and Cheng Chi and Jiaming Liu and Gaole Dai and Rongyu Zhang and Ruichuan An and Kun Wu and Zhengping Che and Shaoxuan Xie and Guocai Yao and Zhongxia Zhao and Pengwei Wang and Guang Liu and Zhongyuan Wang and Tiejun Huang and Shanghang Zhang},
+      booktitle={Proceedings of the European Conference on Computer Vision (ECCV)},
       year={2026},
-      eprint={2510.17801},
-      archivePrefix={arXiv},
-      primaryClass={cs.RO},
+      note={arXiv:2510.17801},
       url={https://arxiv.org/abs/2510.17801},
 }
 ```

@@ -12,12 +12,15 @@ class PromptBuilder:
         self,
         questions: List[Dict[str, Any]],
         mode: str = "base64",
+        include_images: bool = True,
     ) -> List[Dict[str, Any]]:
         """Build a list of prompt messages from raw questions.
 
         Args:
             questions: List of raw question dicts
-            mode: Image encoding mode ("base64" or "url")
+            mode: Image encoding mode ("base64")
+            include_images: When False, skips loading and encoding images (text-only ablation)
+
         Returns:
             List of formatted prompt dicts with 'messages' and 'request_id'
         """
@@ -26,7 +29,7 @@ class PromptBuilder:
 
         prompts = []
         for question in questions:
-            prompt = self._build_single(question, mode)
+            prompt = self._build_single(question, mode, include_images=include_images)
             prompts.append(prompt)
         return prompts
 
@@ -34,6 +37,7 @@ class PromptBuilder:
         self,
         question: Dict[str, Any],
         mode: str,
+        include_images: bool = True,
     ) -> Dict[str, Any]:
         """Build a single prompt message."""
         request_id = question["request_id"]
@@ -43,8 +47,8 @@ class PromptBuilder:
         messages = []
         user_content = [{"type": "text", "text": question_text}]
 
-        # Add images
-        if image_urls and mode == "base64":
+        # Add images unless running a text-only ablation
+        if include_images and image_urls and mode == "base64":
             from robobench.inference.image import process_image
 
             for img_path in image_urls:

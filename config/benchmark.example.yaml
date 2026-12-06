@@ -4,12 +4,15 @@
 
 api:
   base_url: "${ROBOBENCH_API_BASE_URL}"
-  api_key: "${DUBRIFY_API_KEY}"
+  api_key: "${ROBOBENCH_API_KEY}"
   extra_body: {}
   max_tokens: 4096
   api_max_concurrent: 4
   task_timeout: 960
   retry_attempts: 10
+  # Set true only if your proxy forwards Anthropic payloads verbatim and rejects
+  # standard OpenAI `image_url` blocks for Claude models.
+  anthropic_native_images: false
   retry_backoff:
     multiplier: 1
     min: 1
@@ -140,6 +143,7 @@ evaluation:
     api_max_concurrent: 4
     task_timeout: 960
     retry_attempts: 10
+    anthropic_native_images: false
     retry_backoff:
       multiplier: 1
       min: 1

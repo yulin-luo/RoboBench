@@ -1,15 +1,18 @@
 # -*- coding: utf-8 -*-
 """Async API client for model inference.
 
-Consolidates the best features from all api_utils.py versions:
+Features:
 - Async concurrent calling with semaphore control
-- Tenacity retry with exponential backoff
+- Connection pooling (reuses one AsyncOpenAI client per batch)
+- Tenacity retry with exponential backoff (including timeout retries)
 - Checkpoint / resume support
 - Temp result saving every N completions
-- Configurable timeout and concurrency
+- Configurable timeout, concurrency, and optional Anthropic-native image blocks
 """
 
 import asyncio
+import json
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from openai import (
@@ -29,7 +32,14 @@ def _should_retry_api_error(exc: BaseException) -> bool:
     """Retry transient provider/API failures, but fail fast on bad payloads."""
     if isinstance(
         exc,
-        (APIConnectionError, APITimeoutError, InternalServerError, RateLimitError),
+        (
+            APIConnectionError,
+            APITimeoutError,
+            InternalServerError,
+            RateLimitError,
+            asyncio.TimeoutError,
+            TimeoutError,
+        ),
     ):
         return True
     if isinstance(exc, APIStatusError):
@@ -63,13 +73,21 @@ class AsyncModelClient:
         self.task_timeout = api_config.task_timeout
         self.extra_body = api_config.extra_body
         self.max_tokens = api_config.max_tokens
+        self.anthropic_native_images = bool(
+            getattr(api_config, "anthropic_native_images", False)
+        )
         backoff = api_config.retry_backoff
         self.backoff_multiplier = backoff.multiplier
         self.backoff_min = backoff.min
         self.backoff_max = backoff.max
 
     async def _call_api(
-        self, messages: list, request_id: str, semaphore: asyncio.Semaphore, model: str
+        self,
+        messages: list,
+        request_id: str,
+        semaphore: asyncio.Semaphore,
+        model: str,
+        client: Optional[AsyncOpenAI] = None,
     ) -> Dict[str, Any]:
         """Single API call with retry."""
         retrying = AsyncRetrying(
@@ -82,17 +100,26 @@ class AsyncModelClient:
             retry=retry_if_exception(_should_retry_api_error),
             reraise=True,
         )
-        return await retrying(self._call_api_once, messages, request_id, semaphore, model)
+        return await retrying(
+            self._call_api_once, messages, request_id, semaphore, model, client
+        )
 
     async def _call_api_once(
-        self, messages: list, request_id: str, semaphore: asyncio.Semaphore, model: str
+        self,
+        messages: list,
+        request_id: str,
+        semaphore: asyncio.Semaphore,
+        model: str,
+        client: Optional[AsyncOpenAI] = None,
     ) -> Dict[str, Any]:
         """Execute one API attempt."""
         resp = {"id": request_id}
-        # Provider-aware adaptation: Dubrify's OpenAI-compat layer does not translate
-        # image_url -> image for Anthropic models, and Anthropic requires max_tokens.
         adapted_messages = self._adapt_messages_for_model(messages, model)
-        kwargs = {"model": model, "messages": adapted_messages, "timeout": self.task_timeout}
+        kwargs: Dict[str, Any] = {
+            "model": model,
+            "messages": adapted_messages,
+            "timeout": self.task_timeout,
+        }
         if self.extra_body:
             kwargs["extra_body"] = self.extra_body
         if self.max_tokens is not None:
@@ -101,16 +128,23 @@ class AsyncModelClient:
             raise ValueError("api.max_tokens is required for Anthropic models")
         try:
             async with semaphore:
-                async with AsyncOpenAI(
-                    base_url=self.base_url, api_key=self.api_key, timeout=self.task_timeout
-                ) as client:
-                    # Start the per-request timer only after the task obtains a
-                    # concurrency slot; otherwise low-concurrency batches can
-                    # mark queued tasks as timed out before they make an API call.
+                if client is not None:
                     response = await asyncio.wait_for(
                         client.chat.completions.create(**kwargs),
                         timeout=self.task_timeout,
                     )
+                else:
+                    async with AsyncOpenAI(
+                        base_url=self.base_url,
+                        api_key=self.api_key,
+                        timeout=self.task_timeout,
+                    ) as ephemeral_client:
+                        # Start the per-request timer only after obtaining a concurrency
+                        # slot; otherwise queued tasks could time out before calling API.
+                        response = await asyncio.wait_for(
+                            ephemeral_client.chat.completions.create(**kwargs),
+                            timeout=self.task_timeout,
+                        )
                 resp["response"] = response.choices[0].message.content
                 resp["model"] = model
                 return resp
@@ -123,16 +157,18 @@ class AsyncModelClient:
         m = model.lower()
         return m.startswith("claude") or m.startswith("anthropic/")
 
-    @classmethod
-    def _adapt_messages_for_model(cls, messages: list, model: str) -> list:
-        """Convert OpenAI-style image content to provider-native format when needed.
+    def _adapt_messages_for_model(self, messages: list, model: str) -> list:
+        """Convert OpenAI-style image content to Anthropic-native format when enabled.
 
-        - OpenAI / Gemini: `{type: image_url, image_url: {url: data:image/...;base64,X}}`
-        - Anthropic native: `{type: image, source: {type: base64, media_type: image/X, data: X}}`
-        Dubrify forwards the body almost verbatim to Anthropic, which rejects the
-        OpenAI-style tag, so we have to do the rewrite client-side.
+        By default (``api.anthropic_native_images: false``), messages are sent using
+        standard OpenAI ``image_url`` blocks compatible with OpenAI, OpenRouter,
+        LiteLLM, vLLM, and Anthropic's OpenAI-compatible endpoints.
+
+        When ``api.anthropic_native_images: true`` and calling an Anthropic model,
+        rewrites ``image_url`` blocks to Anthropic-native ``type: "image"`` blocks
+        for proxies that forward message content verbatim to Anthropic.
         """
-        if not cls._is_anthropic(model):
+        if not self.anthropic_native_images or not self._is_anthropic(model):
             return messages
         out = []
         for msg in messages:
@@ -140,7 +176,7 @@ class AsyncModelClient:
             if isinstance(content, list):
                 new_content = []
                 for c in content:
-                    if isinstance(c, dict) and c["type"] == "image_url":
+                    if isinstance(c, dict) and c.get("type") == "image_url":
                         url = c["image_url"]["url"]
                         if url.startswith("data:"):
                             header, b64 = url.split(",", 1)
@@ -156,7 +192,6 @@ class AsyncModelClient:
                                 }
                             )
                         else:
-                            # Public URL
                             new_content.append(
                                 {
                                     "type": "image",
@@ -177,20 +212,14 @@ class AsyncModelClient:
         index: int,
         model: str,
         semaphore: asyncio.Semaphore,
-        results: list,
         completed_counter: list,
         failed_counter: list,
-        save_path: str,
+        client: AsyncOpenAI,
     ):
         """Wrap API call with timeout handling and progress tracking."""
         try:
-            result = await self._call_api(messages, request_id, semaphore, model)
+            result = await self._call_api(messages, request_id, semaphore, model, client=client)
             completed_counter[0] += 1
-
-            if completed_counter[0] % 100 == 0:
-                print(f"Completed {completed_counter[0]} tasks")
-                await self._save_temp_results([r for r in results if r is not None], save_path)
-
             return index, result
 
         except asyncio.TimeoutError:
@@ -218,13 +247,16 @@ class AsyncModelClient:
 
     async def _save_temp_results(self, results: list, save_path: str) -> None:
         """Save intermediate results to temp file."""
-        import json as _json
+        temp_file = Path(f"{save_path}_temp_result.json")
+        temp_file.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(results, ensure_ascii=False, indent=2)
+        try:
+            import aiofiles
 
-        import aiofiles
-
-        temp_file = f"{save_path}_temp_result.json"
-        async with aiofiles.open(temp_file, "w", encoding="utf-8") as f:
-            await f.write(_json.dumps(results, ensure_ascii=False, indent=2))
+            async with aiofiles.open(temp_file, "w", encoding="utf-8") as f:
+                await f.write(payload)
+        except ImportError:
+            await asyncio.to_thread(temp_file.write_text, payload, "utf-8")
 
     async def run_batch(
         self,
@@ -248,13 +280,13 @@ class AsyncModelClient:
         """
         semaphore = asyncio.Semaphore(self.max_concurrent)
 
-        results = [None] * len(prompts)
-        existing_by_id = {}
+        results: List[Optional[Dict[str, Any]]] = [None] * len(prompts)
+        existing_by_id: Dict[str, Dict[str, Any]] = {}
         if checkpoint:
             existing_by_id = {
                 result["id"]: result
                 for result in checkpoint.get_existing_results()
-                if result is not None and result["response"] is not None
+                if result is not None and result.get("response") is not None
             }
             if existing_by_id:
                 print(f"Resuming with {len(existing_by_id)} completed requests")
@@ -262,8 +294,7 @@ class AsyncModelClient:
         completed_count = [0]
         failed_count = [0]
 
-        # Create tasks only for items not yet processed
-        tasks = []
+        pending_items = []
         for i, prompt in enumerate(prompts):
             request_id = prompt["request_id"]
             if request_id in existing_by_id:
@@ -275,38 +306,56 @@ class AsyncModelClient:
             if not use_vision:
                 messages = self._strip_vision(messages)
 
-            task = self._wrapped_call(
-                messages,
-                request_id,
-                i,
-                model,
-                semaphore,
-                results,
-                completed_count,
-                failed_count,
-                save_path,
-            )
-            tasks.append(task)
+            pending_items.append((i, request_id, messages))
 
-        print(f"Starting to process {len(tasks)} tasks, max concurrent: {self.max_concurrent}")
+        print(
+            f"Starting to process {len(pending_items)} tasks, "
+            f"max concurrent: {self.max_concurrent}"
+        )
 
-        # Execute tasks
-        completed_tasks = 0
-        for future in asyncio.as_completed(tasks):
-            index, result = await future
-            results[index] = result
-            completed_tasks += 1
+        # Reuse a single AsyncOpenAI client across all requests in the batch
+        if pending_items:
+            async with AsyncOpenAI(
+                base_url=self.base_url,
+                api_key=self.api_key,
+                timeout=self.task_timeout,
+            ) as client:
+                tasks = [
+                    self._wrapped_call(
+                        messages,
+                        request_id,
+                        i,
+                        model,
+                        semaphore,
+                        completed_count,
+                        failed_count,
+                        client,
+                    )
+                    for i, request_id, messages in pending_items
+                ]
 
-            if completed_tasks % 50 == 0 or completed_tasks == len(tasks):
-                progress = completed_tasks / len(tasks) * 100 if tasks else 100
-                print(
-                    f"Progress: {completed_tasks}/{len(tasks)} "
-                    f"({progress:.1f}%) - "
-                    f"Success: {completed_count[0]}, Failed: {failed_count[0]}"
-                )
+                completed_tasks = 0
+                for future in asyncio.as_completed(tasks):
+                    index, result = await future
+                    results[index] = result
+                    completed_tasks += 1
 
-                if checkpoint:
-                    checkpoint.save(results)
+                    if completed_tasks % 100 == 0:
+                        print(f"Completed {completed_tasks} tasks")
+                        await self._save_temp_results(
+                            [r for r in results if r is not None], save_path
+                        )
+
+                    if completed_tasks % 50 == 0 or completed_tasks == len(tasks):
+                        progress = completed_tasks / len(tasks) * 100 if tasks else 100
+                        print(
+                            f"Progress: {completed_tasks}/{len(tasks)} "
+                            f"({progress:.1f}%) - "
+                            f"Success: {completed_count[0]}, Failed: {failed_count[0]}"
+                        )
+
+                        if checkpoint:
+                            checkpoint.save(results)
 
         print(f"All tasks completed! Success: {completed_count[0]}, Failed: {failed_count[0]}")
 
@@ -315,7 +364,7 @@ class AsyncModelClient:
         if checkpoint:
             checkpoint.save(results)
 
-        return results
+        return results  # type: ignore[return-value]
 
     @staticmethod
     def _strip_vision(messages: list) -> list:
@@ -325,7 +374,9 @@ class AsyncModelClient:
             if msg["role"] == "user":
                 content = msg["content"]
                 if isinstance(content, list):
-                    text_only = [c for c in content if c["type"] != "image_url"]
+                    text_only = [
+                        c for c in content if c.get("type") not in ("image_url", "image")
+                    ]
                     stripped.append({"role": "user", "content": text_only})
                 else:
                     stripped.append(msg)

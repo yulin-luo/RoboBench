@@ -18,6 +18,7 @@ Common environment variables:
   ROBOBENCH_CONFIG                Config path (default: config/benchmark.yaml)
   ROBOBENCH_RUN_ID                Run id (default: hy_embodied_run0)
   ROBOBENCH_MAX_SAMPLES           Optional sample cap for debugging
+  PYTHON                          Optional Python interpreter override
 
 Before running:
   1. pip install -e .
@@ -25,7 +26,7 @@ Before running:
   3. Copy config/benchmark.example.yaml to config/benchmark.yaml.
   4. Add your served HY-Embodied model name to config.models.
   5. Start the HY model as an OpenAI-compatible endpoint.
-  6. Export ROBOBENCH_API_BASE_URL, DUBRIFY_API_KEY, ROBOBENCH_DATA_ROOT,
+  6. Export ROBOBENCH_API_BASE_URL, ROBOBENCH_API_KEY, ROBOBENCH_DATA_ROOT,
      ROBOBENCH_RESULTS_ROOT, ROBOBENCH_CACHE_DIR, ROBOBENCH_JUDGE_API_BASE_URL,
      and ROBOBENCH_JUDGE_API_KEY.
 
@@ -40,6 +41,12 @@ USAGE
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   usage
   exit 0
+fi
+
+PYTHON="${PYTHON:-$(command -v python3 || command -v python || true)}"
+if [[ -z "$PYTHON" ]]; then
+  echo "ERROR: could not find python3 or python in PATH. Set PYTHON=/path/to/python3." >&2
+  exit 2
 fi
 
 MODE="${1:-all}"
@@ -76,7 +83,7 @@ if [[ "$MODE" == "smoke" && -z "$MAX_SAMPLES" ]]; then
 fi
 
 if [[ "$MODE" != "dry-run" ]]; then
-python - "$CONFIG" "$MODEL" <<'PY'
+"$PYTHON" - "$CONFIG" "$MODEL" <<'PY'
 import sys
 from pathlib import Path
 
@@ -103,7 +110,7 @@ run_robobench() {
   if command -v robobench >/dev/null 2>&1; then
     robobench "$@"
   else
-    PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}src" python -m robobench.cli "$@"
+    PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}src" "$PYTHON" -m robobench.cli "$@"
   fi
 }
 

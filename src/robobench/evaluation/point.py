@@ -9,6 +9,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .base import BaseEvaluator, register_evaluator
 
+_NUM = r"-?(?:\d+\.?\d*|\.\d+)"
+
 
 @register_evaluator("point")
 class PointEvaluator(BaseEvaluator):
@@ -28,18 +30,19 @@ class PointEvaluator(BaseEvaluator):
         Returns:
             Dictionary with distances and statistics
         """
-        distances = []
+        distances: List[float] = []
         details = []
 
         for item in results:
             if not item or not isinstance(item, dict):
                 continue
 
-            response = item.get("response", "")
-            gt_answer = item.get("gt_answer", "")
-
-            if not response or not gt_answer:
-                continue
+            response = item.get("response") or ""
+            gt_answer = item.get("gt_answer") or ""
+            if not isinstance(response, str):
+                response = str(response)
+            if not isinstance(gt_answer, str):
+                gt_answer = str(gt_answer)
 
             pred_point = self._extract_point(response)
             gt_point = self._parse_gt_point(gt_answer)
@@ -47,27 +50,36 @@ class PointEvaluator(BaseEvaluator):
             if pred_point and gt_point:
                 dist = self._euclidean_distance(pred_point, gt_point)
                 distances.append(dist)
-                details.append({
-                    "id": item.get("id", item.get("request_id", "")),
-                    "pred": pred_point,
-                    "gt": gt_point,
-                    "distance": dist,
-                })
+                details.append(
+                    {
+                        "id": item.get("id", item.get("request_id", "")),
+                        "pred": pred_point,
+                        "gt": gt_point,
+                        "distance": dist,
+                    }
+                )
             else:
-                details.append({
-                    "id": item.get("id", item.get("request_id", "")),
-                    "pred": pred_point,
-                    "gt": gt_point,
-                    "distance": None,
-                    "error": "Failed to extract point",
-                })
+                details.append(
+                    {
+                        "id": item.get("id", item.get("request_id", "")),
+                        "pred": pred_point,
+                        "gt": gt_point,
+                        "distance": None,
+                        "error": "Failed to extract point",
+                    }
+                )
 
-        avg_distance = sum(distances) / len(distances) if distances else 0
+        avg_distance = round(sum(distances) / len(distances), 4) if distances else None
+        total = len(results)
+        valid = len(distances)
 
         return {
-            "total": len(results),
-            "valid": len(distances),
-            "average_distance": round(avg_distance, 4),
+            "total": total,
+            "valid": valid,
+            "total_samples": total,
+            "valid_samples": valid,
+            "failed_samples": total - valid,
+            "average_distance": avg_distance,
             "distances": distances,
             "details": details,
         }
@@ -75,29 +87,25 @@ class PointEvaluator(BaseEvaluator):
     @staticmethod
     def _extract_point(response: str) -> Optional[Tuple[float, float]]:
         """Extract (x, y) coordinates from model response."""
-        # Look for patterns like (0.5, 0.3) or [0.5, 0.3]
+        if not response:
+            return None
         patterns = [
-            r"\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\)",
-            r"\[\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\]",
+            rf"\(\s*({_NUM})\s*,\s*({_NUM})\s*\)",
+            rf"\[\s*({_NUM})\s*,\s*({_NUM})\s*\]",
         ]
         for pattern in patterns:
             match = re.search(pattern, response)
             if match:
-                return float(match.group(1)), float(match.group(2))
+                try:
+                    return float(match.group(1)), float(match.group(2))
+                except ValueError:
+                    continue
         return None
 
     @staticmethod
     def _parse_gt_point(gt_answer: str) -> Optional[Tuple[float, float]]:
         """Parse ground truth answer string into coordinates."""
-        patterns = [
-            r"\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\)",
-            r"\[\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\]",
-        ]
-        for pattern in patterns:
-            match = re.search(pattern, gt_answer)
-            if match:
-                return float(match.group(1)), float(match.group(2))
-        return None
+        return PointEvaluator._extract_point(gt_answer)
 
     @staticmethod
     def _euclidean_distance(p1: Tuple[float, float], p2: Tuple[float, float]) -> float:

@@ -4,9 +4,9 @@
 
 | Dimension | Representative capabilities | Evaluation type |
 | --- | --- | --- |
-| **Instruction Comprehension** | Explicit goals, implicit demands, cross-task navigation | Planning |
+| **Instruction Comprehension** | Explicit goals, implicit demands | Planning |
 | **Perception and Reasoning** | Object attributes, spatial relations, temporal causality, robot type/view | Multiple-choice |
-| **Generalized Planning** | Cross-embodiment, cross-object, cross-view, cross-attribute, world knowledge | Planning Q1/Q2/Q3 |
+| **Generalized Planning** | Cross-embodiment, cross-object, cross-view, cross-attribute, world knowledge, cross-task navigation | Planning Q1/Q2/Q3 |
 | **Affordance Reasoning** | Static affordance, dynamic affordance, navigation visual prompts | Multiple-choice |
 | **Error Analysis** | High-level planning errors, low-level execution errors | Multiple-choice |
 

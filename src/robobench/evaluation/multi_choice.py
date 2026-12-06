@@ -1,9 +1,20 @@
 """Multiple-choice response evaluator."""
 
 import re
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from .base import BaseEvaluator, register_evaluator
+
+_DIRECT_ANSWER_RE = re.compile(
+    r"^\s*"
+    r"(?:(?:\*\*|__)?(?:final\s+)?answer(?:\*\*|__)?\s*[:\-]\s*)?"
+    r"(?:\*\*|__|\(\s*)?"
+    r"([A-D](?:\s*[,/&+]\s*[A-D])*)"
+    r"(?:\s*\)|\*\*|__)?"
+    r"\s*[.)]?\s*$",
+    flags=re.IGNORECASE,
+)
 
 
 @register_evaluator("multi_choice")
@@ -40,14 +51,16 @@ class MultiChoiceEvaluator(BaseEvaluator):
             if not isinstance(item, dict):
                 raise TypeError("Multiple-choice results must contain dictionaries")
 
-            response = item["response"] or ""
-            gt_answer = item["gt_answer"]
+            response = item.get("response") or ""
+            if not isinstance(response, str):
+                response = str(response)
+            gt_answer = item.get("gt_answer") or ""
             score, explanation = self._evaluate_single(response, gt_answer)
             is_correct = score == 1.0
             correct += int(is_correct)
             details.append(
                 {
-                    "id": item["request_id"],
+                    "id": item.get("request_id", item.get("id", "")),
                     "question_type": "multiple_choice",
                     "score": score,
                     "is_correct": is_correct,
@@ -92,13 +105,9 @@ class MultiChoiceEvaluator(BaseEvaluator):
                 flags=re.DOTALL | re.IGNORECASE,
             ).strip()
 
-        clean_letters = re.fullmatch(
-            r"\s*([A-D])(?:\s*[,/&+]\s*([A-D]))*\s*[.)]?\s*",
-            normalized,
-            flags=re.IGNORECASE,
-        )
-        if clean_letters:
-            return self._extract_option_letters(normalized)
+        clean_match = _DIRECT_ANSWER_RE.fullmatch(normalized)
+        if clean_match:
+            return self._extract_option_letters(clean_match.group(1))
         if not normalized:
             return ""
         if not self.normalize_with_gpt:
@@ -112,19 +121,65 @@ class MultiChoiceEvaluator(BaseEvaluator):
     def _extract_option_letters(text: str) -> str:
         return "".join(sorted(set(re.findall(r"[A-D]", text.upper()))))
 
-    def _normalize_with_gpt(self, response: str) -> str:
-        """Use the configured judge to extract the final A-D answer."""
+    @staticmethod
+    def _is_transient_error(exc: BaseException) -> bool:
+        try:
+            from openai import (
+                APIConnectionError,
+                APIStatusError,
+                APITimeoutError,
+                InternalServerError,
+                RateLimitError,
+            )
+
+            if isinstance(
+                exc,
+                (
+                    APIConnectionError,
+                    APITimeoutError,
+                    InternalServerError,
+                    RateLimitError,
+                    TimeoutError,
+                ),
+            ):
+                return True
+            if isinstance(exc, APIStatusError):
+                return exc.status_code == 429 or exc.status_code >= 500
+        except ImportError:
+            pass
+        return isinstance(exc, TimeoutError)
+
+    def _normalize_with_gpt(self, response: str, max_attempts: int = 3) -> str:
+        """Use the configured judge to extract the final A-D answer with retries."""
         prompt = (
             "Extract only the final multiple-choice answer from this response.\n"
             "Return only A, B, C, or D.\n"
             f"Response: {response}"
         )
-        completion = self.judge_client.chat.completions.create(
-            model=self.gpt_model,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0,
-        )
-        answer = completion.choices[0].message.content.strip()
+        last_error: Optional[BaseException] = None
+        completion = None
+        for attempt in range(max_attempts):
+            try:
+                completion = self.judge_client.chat.completions.create(
+                    model=self.gpt_model,
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=0,
+                )
+                break
+            except Exception as exc:
+                last_error = exc
+                if attempt + 1 < max_attempts and self._is_transient_error(exc):
+                    time.sleep(min(2**attempt, 4))
+                    continue
+                raise
+
+        if completion is None:
+            raise RuntimeError(f"Judge call failed without response: {last_error}")
+
+        content = completion.choices[0].message.content
+        if content is None or not content.strip():
+            raise ValueError("Judge returned an empty multiple-choice answer")
+        answer = content.strip()
         if re.fullmatch(r"[A-D]", answer, flags=re.IGNORECASE) is None:
             raise ValueError(f"Judge returned an invalid multiple-choice answer: {answer!r}")
         return answer.upper()

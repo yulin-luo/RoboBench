@@ -1,13 +1,13 @@
 """Configuration management for RoboBench.
 
 Loads and validates benchmark.yaml using Pydantic models.
-Supports environment variable substitution (e.g., ${DUBRIFY_API_KEY}).
+Supports environment variable substitution (e.g., ${ROBOBENCH_API_KEY}).
 """
 
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, Iterable, List, Literal, Optional
 
 import yaml
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -19,20 +19,27 @@ class StrictConfigModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-def _substitute_env_vars(value: Any) -> Any:
+def _substitute_env_vars(value: Any, *, strict: bool = True) -> Any:
     """Recursively substitute ${VAR} patterns with environment variables."""
     if isinstance(value, str):
         pattern = re.compile(r"\$\{([^}]+)\}")
 
         def replacer(match):
             var_name = match.group(1)
-            return os.environ[var_name]
+            if var_name in os.environ:
+                return os.environ[var_name]
+            if not strict:
+                return match.group(0)
+            raise ValueError(
+                f"Missing required environment variable '{var_name}' referenced in configuration. "
+                f"Set {var_name} in your environment before running this command."
+            )
 
         return pattern.sub(replacer, value)
     if isinstance(value, dict):
-        return {k: _substitute_env_vars(v) for k, v in value.items()}
+        return {k: _substitute_env_vars(v, strict=strict) for k, v in value.items()}
     if isinstance(value, list):
-        return [_substitute_env_vars(item) for item in value]
+        return [_substitute_env_vars(item, strict=strict) for item in value]
     return value
 
 
@@ -55,6 +62,7 @@ class APIConfig(StrictConfigModel):
     task_timeout: int
     retry_attempts: int
     retry_backoff: RetryBackoffConfig
+    anthropic_native_images: bool = False
 
 
 class ModelConfig(StrictConfigModel):
@@ -83,9 +91,7 @@ class PathConfig(StrictConfigModel):
     @field_validator("data_root", "results_root", "cache_dir")
     @classmethod
     def _resolve_path(cls, v: str) -> str:
-        v = os.path.expanduser(v)
-        # If relative, resolve relative to config file directory (set at load time)
-        return v
+        return os.path.expanduser(v)
 
 
 class DimensionConfig(StrictConfigModel):
@@ -138,23 +144,44 @@ class BenchmarkConfig(StrictConfigModel):
     output: OutputConfig
 
     @classmethod
-    def from_yaml(cls, path: str | Path) -> "BenchmarkConfig":
+    def from_yaml(
+        cls,
+        path: str | Path,
+        *,
+        optional_env_sections: Iterable[str] = (),
+    ) -> "BenchmarkConfig":
         """Load configuration from a YAML file with env var substitution.
 
         Relative paths in 'paths' are resolved relative to the config file directory.
+        Top-level sections listed in ``optional_env_sections`` keep unresolved
+        ``${VAR}`` placeholders instead of raising when those variables are unset
+        (useful for offline commands such as ``inspect-data``).
         """
         config_path = Path(path).resolve()
         config_dir = config_path.parent
 
         with open(config_path, "r", encoding="utf-8") as f:
             raw = yaml.safe_load(f)
-        substituted = _substitute_env_vars(raw)
 
-        # Resolve relative paths in 'paths' section
-        for key in ["data_root", "results_root", "cache_dir"]:
-            val = substituted["paths"][key]
-            if not Path(val).is_absolute():
-                substituted["paths"][key] = str((config_dir / val).resolve())
+        optional_sections = set(optional_env_sections)
+        if isinstance(raw, dict):
+            substituted = {
+                k: _substitute_env_vars(v, strict=(k not in optional_sections))
+                for k, v in raw.items()
+            }
+        else:
+            substituted = _substitute_env_vars(raw, strict=True)
+
+        # Expand ~ and resolve relative paths in 'paths' section
+        if isinstance(substituted, dict) and isinstance(substituted.get("paths"), dict):
+            for key in ["data_root", "results_root", "cache_dir"]:
+                val = substituted["paths"].get(key)
+                if isinstance(val, str):
+                    expanded = os.path.expanduser(val)
+                    if not Path(expanded).is_absolute():
+                        substituted["paths"][key] = str((config_dir / expanded).resolve())
+                    else:
+                        substituted["paths"][key] = expanded
 
         return cls.model_validate(substituted)
 

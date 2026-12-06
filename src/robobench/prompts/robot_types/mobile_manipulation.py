@@ -214,5 +214,4 @@ Your task is to identify the primary task during the video with the help of the 
     }}
   ]
 }}
-'''"""
-    return prompts
+```"""

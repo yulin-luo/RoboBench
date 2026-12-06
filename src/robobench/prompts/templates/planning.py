@@ -1,10 +1,10 @@
 """
-统一Prompt模板文件
-基于FlagEvalMM的设计模式，整合extract_plan_information_prompt和dag_generation_prompt
+Unified planning prompt templates for RoboBench.
+Provides predefined action descriptions and planning extraction/evaluation templates.
 """
 
 ########################
-# 预定义动作函数 (与FlagEvalMM中的PREDEFINED_ACTIONS保持一致)
+# Predefined action functions
 ########################
 PREDEFINED_ACTIONS = """
 #### **Functions for the actions of a gripper**
@@ -46,7 +46,7 @@ PREDEFINED_ACTIONS = """
 """
 
 ########################
-# 统一计划信息提取模板 (Q1 Planning) - 基于FlagEvalMM的PROMPT_TEMPLATE_EXTRACT_PLAN_INFO
+# Plan information extraction template (Q1 Planning)
 ########################
 PROMPT_TEMPLATE_EXTRACT_PLAN_INFO = """
 ### **Prompt: Extracting Structured Action Plans from Robotic Task Descriptions**
@@ -182,7 +182,7 @@ Please output your results as required.
 """
 
 ########################
-# 统一Q1评估模板 - 基于FlagEvalMM的PROMPT_TEMPLATE_Q1_EVALUATION，融合了原有的DAG评估逻辑
+# Legacy Q1 DAG evaluation template (production uses evaluation/planning.py PROMPT_V3)
 ########################
 PROMPT_TEMPLATE_Q1_EVALUATION = """
 You are a judge of embodied multimodal task planning. Evaluate a model's plan under visual-world simulation with concise, strict rules.
@@ -277,7 +277,7 @@ Few-shot anchors:
 """
 
 ########################
-# Q2 Planning相关模板 (基于FlagEvalMM) Extract the next step from this response.
+# Q2 Planning template: Extract the next step from a response
 ########################
 PROMPT_TEMPLATE_EXTRACT_STEP = """
 Extract the next step from this response. The step should be in the format: skill(element1, element2, ...)
@@ -293,7 +293,7 @@ Return ONLY the step in the correct format, nothing else.
 """
 
 ########################
-# Q2 Planning相关模板 (基于FlagEvalMM) Compare the extracted step with the ground truth step.
+# Q2 Planning template: Compare the extracted step with the ground truth step
 ########################
 PROMPT_TEMPLATE_COMPARE_STEPS = """
 You are evaluating the similarity between two robot action steps. Your task is to evaluate the extracted step against the ground truth step using specific criteria.
@@ -351,7 +351,7 @@ Please output your results as required.
 """
 
 ########################
-# Q3 Planning相关模板 (基于FlagEvalMM)
+# Q3 Planning template: Extract yes/no answer
 ########################
 PROMPT_TEMPLATE_EXTRACT_YES_NO = """
 Extract ONLY the yes/no answer from this response.
@@ -361,7 +361,7 @@ Response: {response}
 """
 
 ########################
-# 其他必要的模板 (保持与FlagEvalMM兼容)
+# Additional normalization and evaluation templates
 ########################
 PROMPT_TEMPLATE_NORMALIZE_CHOICE = """
 Extract ONLY the final multiple choice answer(s) from this response.

@@ -27,7 +27,7 @@ The download contains the released question manifests, system prompts, and image
 ```bash
 cp config/benchmark.example.yaml config/benchmark.yaml
 
-export DUBRIFY_API_KEY="your-api-key"
+export ROBOBENCH_API_KEY="your-api-key"
 export ROBOBENCH_API_BASE_URL="https://your-model-endpoint/v1"
 export ROBOBENCH_DATA_ROOT="$PWD/data/RoboBench-hf"
 export ROBOBENCH_RESULTS_ROOT="$PWD/results"

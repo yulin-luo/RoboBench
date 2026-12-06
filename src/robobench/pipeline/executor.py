@@ -5,7 +5,6 @@ topological ordering, checkpointing, and error recovery.
 """
 
 import time
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Type
 
 from .context import RunContext

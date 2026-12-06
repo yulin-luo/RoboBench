@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use RoboBench in your research, please cite the arXiv paper below."
+message: "If you use RoboBench in your research, please cite our ECCV 2026 paper below."
 title: "RoboBench"
 type: software
 authors:
@@ -57,8 +57,9 @@ keywords:
   - benchmark
   - RoboBench
 preferred-citation:
-  type: generic
-  title: "Robobench: A Comprehensive Evaluation Benchmark for Multimodal Large Language Models as Embodied Brain"
+  type: conference-paper
+  title: "RoboBench: A Comprehensive Evaluation Benchmark for Multimodal Large Language Models as Embodied Brain"
+  collection-title: "Proceedings of the European Conference on Computer Vision (ECCV)"
   authors:
     - family-names: Luo
       given-names: Yulin

@@ -93,6 +93,8 @@ class RoboBenchDataset:
 
         if subtask in {"color", "number", "shape", "size"}:
             system_prompt += self.system_prompts[subtask]
+        elif subtask == "multi_view" and "multi-view" in self.system_prompts:
+            system_prompt += self.system_prompts["multi-view"]
 
         robotic_type = (
             "single-arm" if question["robotic_type"] == "human" else question["robotic_type"]
@@ -101,11 +103,13 @@ class RoboBenchDataset:
         if subtask == "multi_view":
             view_names = [Path(image_name).stem for image_name in question["image_urls"]]
             context += (
-                "The multiple images you have received now represent camera images from "
+                " The multiple images you have received now represent camera images from "
                 "different views at the same time. The names of these views are "
                 f"{view_names} in order."
             )
-        return system_prompt + context + question["question"]
+        question_text = question["question"]
+        sep = "" if not question_text or question_text[0].isspace() else " "
+        return system_prompt + context + sep + question_text
 
     def _build_multiple_choice_prompt(self, question: Dict[str, Any], subtask: str) -> str:
         system_prompt = ""

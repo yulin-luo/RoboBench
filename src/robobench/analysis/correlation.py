@@ -1,19 +1,14 @@
-"""Correlation analysis for RoboBench.
+"""Correlation analysis scaffolding for RoboBench.
 
-Migrated from relativity_analysis/ and vlm_vla/.
-Provides dimension correlation and VLM-VLA analysis.
+Provides interfaces for dimension correlation, VLM-VLA correlation, and
+human-judge alignment analysis.
 """
 
-from typing import Any, Dict, List, Optional
-
-import numpy as np
+from typing import Any, Dict, List
 
 
 class DimensionCorrelationAnalyzer:
-    """Analyze correlations between cognitive dimensions.
-
-    Migrated from relativity_analysis/8.4.py
-    """
+    """Analyze correlations between cognitive dimensions (scaffolding placeholder)."""
 
     def __init__(self):
         pass
@@ -29,8 +24,7 @@ class DimensionCorrelationAnalyzer:
         Returns:
             Dictionary with correlation matrix and p-values
         """
-        # TODO: Implement from relativity_analysis/8.4.py
-        return {"status": "not_implemented", "source": "relativity_analysis/8.4.py"}
+        return {"status": "not_implemented"}
 
     def generate_scatter_plots(
         self, scores: Dict[str, List[float]], output_dir: str
@@ -40,15 +34,11 @@ class DimensionCorrelationAnalyzer:
         Returns:
             List of output file paths
         """
-        # TODO: Implement scatter plot generation
         return []
 
 
 class BrainVLACorrelationAnalyzer:
-    """Analyze correlation between MLLM cognitive scores and VLA performance.
-
-    Migrated from vlm_vla/robobench/
-    """
+    """Analyze correlation between MLLM cognitive scores and VLA performance (placeholder)."""
 
     def __init__(self):
         pass
@@ -67,8 +57,7 @@ class BrainVLACorrelationAnalyzer:
         Returns:
             Correlation results
         """
-        # TODO: Implement from vlm_vla/plot_brain_vla_correlation.py
-        return {"status": "not_implemented", "source": "vlm_vla/"}
+        return {"status": "not_implemented"}
 
     def find_best_combination(
         self,
@@ -76,19 +65,12 @@ class BrainVLACorrelationAnalyzer:
         vla_scores: Dict[str, Dict[str, float]],
         max_dims: int = 3,
     ) -> List[Dict[str, Any]]:
-        """Find the best combination of cognitive dimensions for predicting VLA performance.
-
-        Migrated from vlm_vla/find_best_brain_combination.py
-        """
-        # TODO: Implement exhaustive search
+        """Find the best combination of cognitive dimensions for predicting VLA performance."""
         return []
 
 
 class HumanAlignmentAnalyzer:
-    """Analyze alignment between automatic and human evaluation.
-
-    Migrated from human_alignment/
-    """
+    """Analyze alignment between automatic and human evaluation (placeholder)."""
 
     def compute_alignment(
         self,
@@ -100,5 +82,4 @@ class HumanAlignmentAnalyzer:
         Returns:
             {"pearson_r": float, "p_value": float, "scatter_plot": str}
         """
-        # TODO: Implement from human_alignment/visual_relation.py
-        return {"status": "not_implemented", "source": "human_alignment/"}
+        return {"status": "not_implemented"}

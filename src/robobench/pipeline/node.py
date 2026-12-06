@@ -5,9 +5,9 @@ Nodes are connected by RunContext, which carries state between stages.
 """
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, Sequence
 
 from .context import RunContext
 
@@ -37,8 +37,8 @@ class PipelineNode(ABC):
     """
 
     name: str = "base"
-    inputs: List[NodeInput] = field(default_factory=list)
-    outputs: List[NodeOutput] = field(default_factory=list)
+    inputs: Sequence[NodeInput] = ()
+    outputs: Sequence[NodeOutput] = ()
 
     def __init__(self, context: RunContext):
         self.context = context
@@ -79,15 +79,15 @@ class LoadDatasetNode(PipelineNode):
     """Load questions for a given dimension/subtask."""
 
     name = "load_dataset"
-    inputs = [NodeInput("dimension", "memory"), NodeInput("subtask", "memory")]
-    outputs = [NodeOutput("questions", "memory")]
+    inputs = (NodeInput("dimension", "memory"), NodeInput("subtask", "memory"))
+    outputs = (NodeOutput("questions", "memory"),)
 
     def run(self, inputs: Dict[str, Any]) -> Dict[str, Any]:
         from robobench.data.dataset import RoboBenchDataset
 
         dimension = inputs["dimension"]
         subtask = inputs["subtask"]
-        max_samples = inputs["max_samples"]
+        max_samples = inputs.get("max_samples")
         paths = self.context.config.paths
         dataset = RoboBenchDataset(data_root=paths.data_root)
         questions = dataset.load_questions(dimension, subtask, max_samples=max_samples)
@@ -98,48 +98,59 @@ class BuildPromptsNode(PipelineNode):
     """Construct API-ready prompts from questions."""
 
     name = "build_prompts"
-    inputs = [NodeInput("questions", "memory")]
-    outputs = [NodeOutput("prompts", "file"), NodeOutput("prompt_count", "memory")]
+    inputs = (NodeInput("questions", "memory"),)
+    outputs = (NodeOutput("prompts", "file"), NodeOutput("prompt_count", "memory"))
 
     def run(self, inputs: Dict[str, Any]) -> Dict[str, Any]:
         from robobench.prompts.builder import PromptBuilder
 
         questions = inputs["questions"]
+        use_vision = inputs.get("vision", True)
+        dimension = inputs.get("dimension", "default")
+        subtask = inputs.get("subtask", "default")
+        safe_task = f"{dimension}_{subtask}".replace("/", "_").replace("-", "_")
+        mode_suffix = "" if use_vision else "_text_only"
+
         builder = PromptBuilder()
-        prompts = builder.build(questions, mode="base64")
-        output_path = self.context.get_temp_path("prompts.jsonl")
+        prompts = builder.build(questions, mode="base64", include_images=use_vision)
+        output_path = self.context.get_temp_path(f"prompts_{safe_task}{mode_suffix}.jsonl")
         builder.save(prompts, output_path)
         return {"prompts": str(output_path), "prompt_count": len(prompts)}
 
 
 class RunInferenceNode(PipelineNode):
-    """Call model API and save raw responses."""
+    """Call model API or local HuggingFace backend and save raw responses."""
 
     name = "run_inference"
-    inputs = [
+    inputs = (
         NodeInput("prompts", "file"),
         NodeInput("model_name", "memory"),
         NodeInput("vision", "memory", required=False),
-    ]
-    outputs = [NodeOutput("raw_responses", "file"), NodeOutput("valid_count", "memory")]
+    )
+    outputs = (NodeOutput("raw_responses", "file"), NodeOutput("valid_count", "memory"))
+
+    def _get_model_provider(self, model_name: str) -> str:
+        for model_cfg in self.context.config.models:
+            if model_cfg.name == model_name:
+                return model_cfg.provider
+        return "openai"
 
     def run(self, inputs: Dict[str, Any]) -> Dict[str, Any]:
         import asyncio
         import json
 
         from robobench.inference.checkpoint import CheckpointManager
-        from robobench.inference.client import AsyncModelClient
 
         prompts_path = inputs["prompts"]
         model_name = inputs["model_name"]
-        use_vision = inputs["vision"]
+        use_vision = inputs.get("vision", True)
         dimension = inputs["dimension"]
         subtask = inputs["subtask"]
         task_label = f"{dimension}_{subtask}"
         safe_task_label = task_label.replace("/", "_").replace("-", "_")
         safe_model_name = model_name.replace("/", "_").replace("-", "_")
 
-        client = AsyncModelClient(self.context.config.api)
+        provider = self._get_model_provider(model_name)
         checkpoint = CheckpointManager(
             self.context.get_temp_path(f"checkpoint_{safe_model_name}_{safe_task_label}.json")
         )
@@ -148,18 +159,36 @@ class RunInferenceNode(PipelineNode):
         with open(prompts_path, "r", encoding="utf-8") as f:
             prompts = [json.loads(line) for line in f if line.strip()]
 
-        # Run async inference
-        results = asyncio.run(
-            client.run_batch(
-                prompts=prompts,
-                model=model_name,
-                use_vision=use_vision,
-                checkpoint=checkpoint,
-                save_path=str(
-                    self.context.get_temp_path(f"temp_{safe_model_name}_{safe_task_label}")
-                ),
+        save_path = str(self.context.get_temp_path(f"temp_{safe_model_name}_{safe_task_label}"))
+
+        if provider == "local_hf":
+            from robobench.inference.local_hf_client import LocalHFAsyncClient
+
+            client = LocalHFAsyncClient(model_id=model_name)
+            max_new_tokens = self.context.config.api.max_tokens or 512
+            results = asyncio.run(
+                client.run_batch(
+                    prompts=prompts,
+                    model=model_name,
+                    use_vision=use_vision,
+                    checkpoint=checkpoint,
+                    save_path=save_path,
+                    max_new_tokens=max_new_tokens,
+                )
             )
-        )
+        else:
+            from robobench.inference.client import AsyncModelClient
+
+            client = AsyncModelClient(self.context.config.api)
+            results = asyncio.run(
+                client.run_batch(
+                    prompts=prompts,
+                    model=model_name,
+                    use_vision=use_vision,
+                    checkpoint=checkpoint,
+                    save_path=save_path,
+                )
+            )
 
         # Save results
         for idx, result in enumerate(results):
@@ -188,11 +217,11 @@ class EvaluateNode(PipelineNode):
     """Run task-appropriate evaluator on raw responses."""
 
     name = "evaluate"
-    inputs = [
+    inputs = (
         NodeInput("raw_responses", "file"),
         NodeInput("eval_type", "memory"),
-    ]
-    outputs = [NodeOutput("evaluated_results", "file"), NodeOutput("scores", "memory")]
+    )
+    outputs = (NodeOutput("evaluated_results", "file"), NodeOutput("scores", "memory"))
 
     def run(self, inputs: Dict[str, Any]) -> Dict[str, Any]:
         import json
@@ -237,8 +266,8 @@ class AggregateScoresNode(PipelineNode):
     """Aggregate scores across multiple runs."""
 
     name = "aggregate_scores"
-    inputs = [NodeInput("run_scores", "memory")]  # List of score dicts
-    outputs = [NodeOutput("aggregated", "memory"), NodeOutput("statistics", "file")]
+    inputs = (NodeInput("run_scores", "memory"),)
+    outputs = (NodeOutput("aggregated", "memory"), NodeOutput("statistics", "file"))
 
     def run(self, inputs: Dict[str, Any]) -> Dict[str, Any]:
         import json

@@ -18,6 +18,7 @@ def write_system_prompts(root: Path) -> None:
             "Sealed": "SEALED\n",
             "MCQ_post_prompt": "\nPOST",
             "skill_list_Q1": "SKILLS\n",
+            "multi-view": "MULTIVIEW_SYS\n",
         },
     )
 
@@ -76,8 +77,33 @@ def test_builds_prompts_and_image_paths_from_released_data(tmp_path):
     assert static["image_urls"] == [
         str(static_path.parent / "images" / "is_sealed" / "is_sealed_0000" / "frame.png")
     ]
-    assert planning["prompt"] == "SKILLS\nYou are a single-arm robot.Plan the task."
+    assert planning["prompt"] == "SKILLS\nYou are a single-arm robot. Plan the task."
     assert planning["image_urls"] == [str(planning_path / "images" / "episode_1" / "frame_00.png")]
+
+
+def test_multi_view_includes_system_prompt_and_spacing(tmp_path):
+    write_system_prompts(tmp_path)
+    mv_path = tmp_path / "3_generalized_planning" / "cross_view" / "multi_view"
+    write_json(
+        mv_path / "questions.json",
+        [
+            {
+                "unique_id": "3_generalized_planning/cross_view/multi_view/images/ep_1_Q1",
+                "task_type": ["3_generalized_planning", "cross_view", "multi_view"],
+                "question": "Plan the steps.",
+                "gt_answer": "1-grasp(block)",
+                "image_urls": ["cam_high.png", "cam_left.png"],
+                "robotic_type": "dual-arm",
+            }
+        ],
+    )
+
+    dataset = RoboBenchDataset(str(tmp_path))
+    item = dataset.load_questions("generalized_planning", "multi_view")[0]
+
+    assert "MULTIVIEW_SYS\n" in item["prompt"]
+    assert "You are a dual-arm robot. The multiple images" in item["prompt"]
+    assert "['cam_high', 'cam_left'] in order. Plan the steps." in item["prompt"]
 
 
 def test_flat_image_layout_is_preserved(tmp_path):
@@ -89,7 +115,7 @@ def test_flat_image_layout_is_preserved(tmp_path):
         questions_path,
         [
             {
-                "unique_id": ("2_perception_reasoning/object_centric/tool_usage/images/sample_1"),
+                "unique_id": "2_perception_reasoning/object_centric/tool_usage/images/sample_1",
                 "task_type": ["2_perception_reasoning", "object_centric", "tool_usage"],
                 "question": "What is it used for?",
                 "gt_answer": "A",

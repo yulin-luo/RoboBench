@@ -35,7 +35,7 @@ The supplementary material contains the full prompt appendix for benchmark const
 | `prompt:video2nl_dual` dual-arm video to task/step descriptions | Released as `dual_arm.py` |
 | `prompt:video2nl_mobile` mobile manipulator video to task/step descriptions | Released as `mobile_manipulation.py` |
 | `prompt:func_list_manipulation` manipulation function list | Released in `planning.py` and `language_to_function.py` |
-| `prompt:func_list_navigation` navigation function list | Released in `language_to_function.py` |
+| `prompt:func_list_navigation` navigation function list | Released as `navigation_skill_list` in the dataset's `system_prompt.json` |
 | `prompt:nl2func_conversion` natural-language steps to predefined functions | Released as `promptForFunctionTemplate` in `language_to_function.py` |
 | `prompt:func_instantiation` function instantiation with object references | Released as `promptForFunctionCall` in `language_to_function.py` |
 | `prompt:explicit2implicit` explicit to implicit instruction conversion | Released as `explicit_to_implicit.py` |
@@ -70,7 +70,7 @@ annotation pipeline or generating a separate prompt-data directory.
 
 The public evaluation path is implemented in `src/robobench/evaluation/`:
 
-- Multiple-choice, yes/no, and open-ended QA are handled by `multi_choice.py`.
+- Multiple-choice (A鈥揇) QA is handled by `multi_choice.py`.
 - Planning Q1/Q2/Q3 are handled by `planning.py`.
 - Point, bounding-box, and trajectory tasks are handled by `point.py`, `iou.py`, and `trajectory.py`.
 

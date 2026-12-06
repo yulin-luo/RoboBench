@@ -1,4 +1,4 @@
-PLANNING_TEMPLATE ="""You will analyze a video (represented by image frames) of a robotic arm performing a specific task, where the task is described as: ``{desc}``. Note that the referenced task summary might not accurate or complete. Your task is to identify the primary task during the video with the help of the referenced descrition, summarize the task and rewrite the description, extract the necessary steps to complete it, and specify the frame range for each step. Follow these instructions:
+PLANNING_TEMPLATE ="""You will analyze a video (represented by image frames) of a robotic arm performing a specific task, where the task is described as: ``{desc}``. Note that the referenced task summary might not accurate or complete. Your task is to identify the primary task during the video with the help of the referenced description, summarize the task and rewrite the description, extract the necessary steps to complete it, and specify the frame range for each step. Follow these instructions:
 
 1. **Task Identification**: First, identify the main task the robotic arm is performing. This task could be a clear goal or a series of related activities (e.g., assembling furniture, repairing equipment, preparing food, etc.). Briefly describe the primary task in one sentence.
 
@@ -23,8 +23,8 @@ PLANNING_TEMPLATE ="""You will analyze a video (represented by image frames) of 
     - **Task Summary**: A string summarizing the primary task in the video without mentioning the subjects - the robotic arm.
     - **Steps**: An array where each element represents a step, containing:
         - `step_description`: A concise description of the step which the action being performed in the format of verb phrases without mentioning the subjects - the robotic arm (e.g., "Add syrup in the glass").
-        - `start_frame`: The start frame of the step (from `0` to `{cnt-1}`).
-        - `end_frame`: The end frame of the step (from `0` to `{cnt-1}`).
+        - `start_frame`: The start frame of the step (from `0` to `{maxframeid}`).
+        - `end_frame`: The end frame of the step (from `0` to `{maxframeid}`).
 
 **Task Description**: {desc}
 ---
@@ -52,7 +52,7 @@ PLANNING_TEMPLATE ="""You will analyze a video (represented by image frames) of 
     {{
       "step_description": "Fix the support beam between the legs with screws.",
       "start_frame": 20,
-      "end_frame": 25
+      "end_frame": 24
     }},
     {{
       "step_description": "Ensure all screws are tight and the desk is stable.",
@@ -61,7 +61,7 @@ PLANNING_TEMPLATE ="""You will analyze a video (represented by image frames) of 
     }}
   ]
 }}
-'''
+```
 
 **Example Output Format 2: (This is an example with a total frame length of 50, and the specific situation depends on the actual frame length.)**
 ```json
@@ -110,4 +110,5 @@ PLANNING_TEMPLATE ="""You will analyze a video (represented by image frames) of 
     }}
   ]
 }}
+```
 """
