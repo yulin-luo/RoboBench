@@ -1,7 +1,7 @@
 """Trajectory evaluator for multi-point trajectory tasks.
 
 Evaluates trajectory predictions using:
-- Discrete Fr茅chet distance
+- Discrete Fréchet distance
 - Hausdorff distance
 - RMSE (Root Mean Square Error)
 """
@@ -133,7 +133,7 @@ class TrajectoryEvaluator(BaseEvaluator):
     def _discrete_frechet_distance(
         P: List[Tuple[float, float]], Q: List[Tuple[float, float]]
     ) -> float:
-        """Compute discrete Fr茅chet distance iteratively (safe for long trajectories)."""
+        """Compute discrete Fréchet distance iteratively (safe for long trajectories)."""
         n, m = len(P), len(Q)
         if n == 0 or m == 0:
             return float("inf")

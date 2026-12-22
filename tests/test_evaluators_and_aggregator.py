@@ -195,7 +195,7 @@ def test_trajectory_evaluator_safe_parsing_zero_valid_and_long_frechet():
     assert res["average_hausdorff"] is None
     assert res["average_rmse"] is None
 
-    # Iterative Fr茅chet distance handles long trajectories (> recursion limit)
+    # Iterative Fréchet distance handles long trajectories (> recursion limit)
     long_p = [(float(i) / 1200.0, 0.0) for i in range(1200)]
     long_q = [(float(i) / 1200.0, 0.5) for i in range(1200)]
     fd = TrajectoryEvaluator._discrete_frechet_distance(long_p, long_q)

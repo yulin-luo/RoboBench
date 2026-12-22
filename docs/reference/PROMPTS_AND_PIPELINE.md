@@ -70,7 +70,7 @@ annotation pipeline or generating a separate prompt-data directory.
 
 The public evaluation path is implemented in `src/robobench/evaluation/`:
 
-- Multiple-choice (A鈥揇) QA is handled by `multi_choice.py`.
+- Multiple-choice (A–D) QA is handled by `multi_choice.py`.
 - Planning Q1/Q2/Q3 are handled by `planning.py`.
 - Point, bounding-box, and trajectory tasks are handled by `point.py`, `iou.py`, and `trajectory.py`.
 
